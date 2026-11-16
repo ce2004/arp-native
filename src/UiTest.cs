@@ -5,7 +5,7 @@ using System.IO;
 namespace Arp
 {
     /// <summary>
-    /// Creates each dialog for real — hidden, initialised, inspected, destroyed —
+    /// Creates each dialog for real, hidden, initialised, inspected, destroyed,
     /// and asserts the controls exist and were populated from config. The dialog
     /// templates are hand-assembled binary DLGTEMPLATEs, so an off-by-one in the
     /// alignment or an item-count mismatch would otherwise only show up as a

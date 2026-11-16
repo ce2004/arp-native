@@ -61,7 +61,7 @@ Requires only the .NET 8 SDK. A plain build compiles and runs every test.
     cd C:\Users\Conner\Downloads\arp_csharp
     dotnet build
 
-The NativeAOT publish additionally needs the Microsoft C++ linker, which is NOT
+The NativeAOT publish also needs the Microsoft C++ linker, which is NOT
 installed on this machine. Do not install a multi gigabyte C++ workload just to
 get a build. Build on GitHub instead, as described below.
 

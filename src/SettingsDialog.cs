@@ -46,7 +46,7 @@ namespace Arp
     }
 
     /// <summary>
-    /// "Recording Settings" — every control from the Python dialog, in the same
+    /// "Recording Settings", every control from the Python dialog, in the same
     /// order, with the same mnemonics and the same validation.
     /// </summary>
     internal sealed class SettingsDialog : DialogBase

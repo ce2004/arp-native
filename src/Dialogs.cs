@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Arp
 {
     /// <summary>
-    /// "Notification Settings" — the eight toggles from the Python dialog, in
+    /// "Notification Settings", the eight toggles from the Python dialog, in
     /// the same order.
     /// </summary>
     internal sealed class NotificationsDialog : DialogBase
@@ -79,7 +79,7 @@ namespace Arp
     }
 
     /// <summary>
-    /// "Configure Sounds" — for each event, whether it plays and which of the
+    /// "Configure Sounds", for each event, whether it plays and which of the
     /// built-in sounds it uses.
     ///
     /// Choosing a sound plays it immediately. Picking a cue by name is
@@ -185,7 +185,7 @@ namespace Arp
         }
     }
 
-    /// <summary>"Configure Audio Channels" — per-input routing and the mic-loss policy.</summary>
+    /// <summary>"Configure Audio Channels", per-input routing and the mic-loss policy.</summary>
     internal sealed class ChannelsDialog : DialogBase
     {
         internal const int IdIn1 = 1301;
@@ -239,7 +239,7 @@ namespace Arp
     }
 
     /// <summary>
-    /// "Incomplete Recording Detected" — offers to rebuild the header of a file
+    /// "Incomplete Recording Detected", offers to rebuild the header of a file
     /// left behind by a crash. Returns 1 to repair, 2 to forget, 0 to leave alone.
     /// </summary>
     internal sealed class RepairDialog : DialogBase
@@ -287,7 +287,7 @@ namespace Arp
     }
 
     /// <summary>
-    /// "Update Available" — the release-notes list from the Python updater.
+    /// "Update Available", the release-notes list from the Python updater.
     /// Reachable once a real release feed is wired into <see cref="Updater"/>.
     /// </summary>
     internal sealed class UpdateDialog : DialogBase
@@ -310,7 +310,7 @@ namespace Arp
         protected override byte[] BuildTemplate()
         {
             // The headline is static text so it is spoken as the dialog opens.
-            // The notes stay a list, because that is genuinely a list of
+            // The notes stay a list, because that is really a list of
             // changes worth arrowing through one at a time.
             string headline = "There's an update available. You will be upgrading from version " +
                               _current + " to " + _newVersion + ".";

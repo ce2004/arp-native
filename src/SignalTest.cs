@@ -15,7 +15,7 @@ namespace Arp
     /// checks amplitude, frequency and channel placement.
     ///
     /// This is what catches a wrong conversion scale, swapped channels, a
-    /// half-rate stream or a botched 24-bit pack — none of which a silent
+    /// half-rate stream or a botched 24-bit pack, none of which a silent
     /// capture can reveal. Uses a virtual cable, so nothing is audible and no
     /// microphone is opened.
     ///
