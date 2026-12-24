@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using Microsoft.Win32;
 
 namespace Arp
 {
@@ -53,6 +54,7 @@ namespace Arp
                 FlacTest.Run(tmp, Check);
                 TestSounds();
                 TestUpdater(tmp);
+                TestStartup();
                 TestTemplates();
             }
             catch (Exception e)
@@ -708,6 +710,46 @@ namespace Arp
             Check(("ArpRecorder-" + Updater.ArchSuffix + ".exe")
                     .Contains(Updater.ArchSuffix, StringComparison.OrdinalIgnoreCase),
                 "published asset name carries the architecture the updater matches on");
+        }
+
+        private static void TestStartup()
+        {
+            Section("Start with Windows");
+            string real = Startup.Root, test = @"Software\ArpSelfTest_" + Guid.NewGuid().ToString("N");
+            Startup.Root = test;
+            try
+            {
+                Check(!Startup.Enabled, "off when there is no entry");
+                Startup.Set(true);
+                Check(Startup.Enabled, "on once set");
+
+                using var run = Registry.CurrentUser.OpenSubKey(test + @"\Run", true);
+                string name = run.GetValueNames()[0], mine = "\"" + Environment.ProcessPath + "\"";
+                Eq(run.GetValue(name) as string, mine, "entry is the quoted program path");
+
+                run.SetValue(name, "\"C:\\no such folder\\ArpRecorder.exe\"");
+                Startup.FollowMove();
+                Eq(run.GetValue(name) as string, mine, "entry follows a moved program");
+                string other = "\"" + Path.Combine(Environment.SystemDirectory, "cmd.exe") + "\"";
+                run.SetValue(name, other);
+                Startup.FollowMove();
+                Eq(run.GetValue(name) as string, other, "an entry for another copy is left alone");
+
+                using (var off = Registry.CurrentUser.CreateSubKey(test + @"\Explorer\StartupApproved\Run"))
+                    off.SetValue(name, new byte[] { 3, 0, 0, 0 });
+                Check(!Startup.Enabled, "off when switched off in Task Manager");
+                Startup.Set(true);
+                Check(Startup.Enabled, "turning it on again overrides Task Manager");
+                Startup.Set(false);
+                Check(!Startup.Enabled && run.ValueCount == 0, "turning it off removes the entry");
+                Startup.FollowMove();
+                Check(run.ValueCount == 0, "a move does not turn it back on");
+            }
+            finally
+            {
+                Startup.Root = real;
+                Registry.CurrentUser.DeleteSubKeyTree(test, false);
+            }
         }
 
         private static void TestTemplates()

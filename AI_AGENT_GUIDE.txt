@@ -196,8 +196,15 @@ overview list, then the live statistics list.
 
 Settings holds the audio devices, output folder, sample rate, bit depth,
 channels, buffer size, file format, file prefix, auto start and its delay,
-maximum length, auto split, window title, update checking, and buttons for Notifications,
+maximum length, auto split, window title, update checking, start with Windows,
+move to system tray when the app opens, and buttons for Notifications,
 Sounds, Audio Channels, and Copy Diagnostic Logs.
+
+Start with Windows is stored only as the registry entry Windows reads, in
+Startup.cs. With the system tray setting on, the program opens hidden behind an
+icon. Enter on the icon opens the window and removes the icon; its context menu
+has Open, Start or Stop Recording, Pause and Exit. Launching the program again
+while it is hidden shows that copy instead of starting a second one.
 
 Durations are a number plus a unit combo of Seconds, Minutes or Hours. Arrow
 keys nudge the number and speak the result.
@@ -277,7 +284,8 @@ LAYOUT
   src\Speech.cs         NVDA controller client, embedded and unpacked on demand
   src\SoundLibrary.cs   the 65 cue library, generated in code
   src\Sounds.cs         cue playback through waveOut
-  src\Notifier.cs       shell tray balloon notifications
+  src\Notifier.cs       shell tray balloon notifications and the tray icon
+  src\Startup.cs        the start with Windows entry
   src\Http.cs           WinHTTP, used by the updater
   src\Log.cs            rotating diagnostic log
   src\Updater.cs        release feed, download, verify, self replace

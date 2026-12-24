@@ -329,6 +329,43 @@ namespace Arp
         [DllImport("kernel32.dll")]
         public static extern uint GetLastError();
 
+        // ---- notification area ----
+
+        public const int WM_NULL = 0x0000;
+        public const int WM_CONTEXTMENU = 0x007B;
+        public const int NIN_SELECT = 0x0400;
+        public const int NIN_KEYSELECT = 0x0401;
+
+        public const uint MF_STRING = 0x0000;
+        public const uint MF_GRAYED = 0x0001;
+        public const uint MF_SEPARATOR = 0x0800;
+        public const uint TPM_RIGHTBUTTON = 0x0002;
+        public const uint TPM_RETURNCMD = 0x0100;
+
+        public static readonly IntPtr HWND_BROADCAST = 0xFFFF;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint RegisterWindowMessageW(string name);
+
+        [DllImport("user32.dll")]
+        public static extern bool AllowSetForegroundWindow(uint processId);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetLastActivePopup(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr CreatePopupMenu();
+
+        [DllImport("user32.dll")]
+        public static extern bool DestroyMenu(IntPtr menu);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern bool AppendMenuW(IntPtr menu, uint flags, UIntPtr id, string text);
+
+        [DllImport("user32.dll")]
+        public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved,
+            IntPtr hWnd, IntPtr rect);
+
         public const uint GMEM_MOVEABLE = 0x0002;
         public const uint CF_UNICODETEXT = 13;
         public const uint ERROR_ALREADY_EXISTS = 183;

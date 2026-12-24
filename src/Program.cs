@@ -17,12 +17,14 @@ namespace Arp
             // Relaunched by an update: delete the executable the previous
             // version left behind. This runs before anything else so the
             // cleanup happens even when the relaunch also carries a switch.
+            bool updated = false;
             for (int i = 0; i < args.Length - 1; i++)
             {
                 if (args[i] != "--finish-update") continue;
                 AttachConsole(unchecked((uint)-1));
                 int.TryParse(args[i + 1], out int pid);
                 Updater.FinishUpdate(pid);
+                updated = true;
                 break;
             }
 
@@ -68,7 +70,7 @@ namespace Arp
 
             try
             {
-                return RunApp();
+                return RunApp(updated);
             }
             catch (Exception e)
             {
@@ -81,9 +83,14 @@ namespace Arp
             }
         }
 
-        private static int RunApp()
+        private static int RunApp(bool updated)
         {
             Thread.CurrentThread.Name = "MainThread";
+
+            // Opening the program while a copy sits in the system tray means
+            // "show me that one", not "start a second recorder".
+            if (MainWindow.ShowCopyInTray()) return 0;
+
             Log.Info("App started. OS: " + Environment.OSVersion.VersionString +
                      " / " + RuntimeInformation.OSArchitecture +
                      ", process " + RuntimeInformation.ProcessArchitecture +
@@ -97,10 +104,15 @@ namespace Arp
             // that may never be played.
 
             var cfg = new Config();
-            var window = new MainWindow(cfg);
+            Startup.FollowMove();
+            // After an update the window is shown, since someone just asked for it.
+            var window = new MainWindow(cfg, cfg.StartInTray && !updated);
             IntPtr hwnd = window.CreateModeless(IntPtr.Zero);
-            Win32.ShowWindow(hwnd, Win32.SW_SHOWNORMAL);
-            Win32.SetForegroundWindow(hwnd);
+            if (!window.InTray)
+            {
+                Win32.ShowWindow(hwnd, Win32.SW_SHOWNORMAL);
+                Win32.SetForegroundWindow(hwnd);
+            }
 
             // IsDialogMessage is what makes Tab, arrow-key groups, Alt-mnemonics
             // and Enter/Escape work in a modeless dialog.
@@ -178,6 +190,8 @@ namespace Arp
             W("buffer_size", cfg.BufferSize);
             W("filename_prefix", "\"" + cfg.FilenamePrefix + "\"");
             W("auto_start", cfg.AutoStart);
+            W("start_in_tray", cfg.StartInTray);
+            W("start with Windows", Startup.Enabled);
             W("auto_start_delay", cfg.AutoStartDelay + " s");
             W("auto_split_secs", cfg.AutoSplitSecs + " s");
             W("max_length_secs", cfg.MaxLengthSecs + " s");
@@ -226,7 +240,7 @@ namespace Arp
             {
                 "auto_start","auto_start_delay","save_folder","sample_rate","bit_depth","channels","file_format",
                 "filename_prefix","auto_split_secs","max_length_secs","group_splits","buffer_size",
-                "device_id","device2_id","in1_route","in2_route","in1_gain","in2_gain","window_title",
+                "device_id","device2_id","in1_route","in2_route","in1_gain","in2_gain","window_title","start_in_tray",
                 "notify_start_stop","notify_split","notify_error","notify_drive_disconnect",
                 "notify_mic_disconnect","speak_in_focus_only","auto_resume_unattended",
                 "continue_on_mic_disconnect","confirm_exit","check_updates_startup",

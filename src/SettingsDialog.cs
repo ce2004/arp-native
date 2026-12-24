@@ -77,6 +77,8 @@ namespace Arp
         internal const int IdMaxLenUnit = 2024;
         internal const int IdSplitUnit = 2025;
         internal const int IdFormat = 2026;
+        internal const int IdStartWindows = 2027;
+        internal const int IdStartInTray = 2028;
 
         private readonly Config _cfg;
         private readonly List<AudioDevice> _devices;
@@ -94,7 +96,7 @@ namespace Arp
 
         protected override byte[] BuildTemplate()
         {
-            var b = new DialogBuilder("Recording Settings", 340, 402);
+            var b = new DialogBuilder("Recording Settings", 340, 416);
 
             b.GroupBox("Audio Devices", 4, 4, 332, 56);
             b.Label("Device &Sort Order:", 10, 17, 84, 9);
@@ -139,17 +141,19 @@ namespace Arp
             b.Combo(IdSplitUnit, 168, 250, 78, 90);
             b.CheckBox(IdGroupSplits, "Automatically place all splits into a unified folder", 10, 264, 318, 13);
 
-            b.GroupBox("Appearance && Extra Options", 4, 282, 332, 96);
+            b.GroupBox("Appearance && Extra Options", 4, 282, 332, 110);
             b.Label("Window &Title:", 10, 295, 84, 9);
             b.Edit(IdTitle, 98, 292, 230, 13);
-            b.CheckBox(IdUpdateStartup, "Check for &updates on startup", 10, 308, 318, 13);
-            b.Button(IdCheckUpdates, "Check for &Updates Now", 10, 324, 150, 15);
-            b.Button(IdNotifications, "Configure Notifications", 168, 324, 150, 15);
-            b.Button(IdSounds, "Configure Sounds", 10, 342, 150, 15);
-            b.Button(IdChannelsCfg, "Configure Audio Channels", 168, 342, 150, 15);
-            b.Button(IdCopyLogs, "Copy Diagnostic Logs", 10, 360, 150, 15);
+            b.CheckBox(IdUpdateStartup, "Check for &updates on startup", 10, 308, 150, 13);
+            b.CheckBox(IdStartWindows, "Start with &Windows", 168, 308, 160, 13);
+            b.CheckBox(IdStartInTray, "Move to s&ystem tray when the app opens", 10, 322, 318, 13);
+            b.Button(IdCheckUpdates, "Check for &Updates Now", 10, 338, 150, 15);
+            b.Button(IdNotifications, "Configure Notifications", 168, 338, 150, 15);
+            b.Button(IdSounds, "Configure Sounds", 10, 356, 150, 15);
+            b.Button(IdChannelsCfg, "Configure Audio Channels", 168, 356, 150, 15);
+            b.Button(IdCopyLogs, "Copy Diagnostic Logs", 10, 374, 150, 15);
 
-            b.DefButton(Win32.IDOK, "Save && Close", 4, 382, 80, 15);
+            b.DefButton(Win32.IDOK, "Save && Close", 4, 396, 80, 15);
             return b.Build();
         }
 
@@ -188,6 +192,8 @@ namespace Arp
             Checked(IdAutoStart, _cfg.AutoStart);
             Checked(IdGroupSplits, _cfg.GroupSplits);
             Checked(IdUpdateStartup, _cfg.CheckUpdatesStartup);
+            Checked(IdStartWindows, Startup.Enabled);
+            Checked(IdStartInTray, _cfg.StartInTray);
 
             // Same ranges as the Python spin boxes, including the max-length cap
             // that keeps the timer inside a 32-bit millisecond count.
@@ -400,6 +406,19 @@ namespace Arp
                 Win32.ComboSelectByText(Hwnd, IdBitDepth, bitDepth);
             }
 
+            bool startWindows = Checked(IdStartWindows);
+            if (startWindows != Startup.Enabled)
+            {
+                try { Startup.Set(startWindows); }
+                catch (Exception e)
+                {
+                    Log.Error("Could not change the Windows startup entry: " + e.Message);
+                    Checked(IdStartWindows, Startup.Enabled);
+                    Critical("The Start with Windows setting could not be changed.\r\n\r\n" + e.Message, "Error");
+                    return false;
+                }
+            }
+
             _cfg.DeviceId = d1;
             _cfg.Device2Id = d2;
 
@@ -423,6 +442,7 @@ namespace Arp
             string title = Text(IdTitle).Trim();
             if (title.Length > 0) _cfg.WindowTitle = title;
             _cfg.CheckUpdatesStartup = Checked(IdUpdateStartup);
+            _cfg.StartInTray = Checked(IdStartInTray);
             // Written only when changed, so a folder never chosen stays the
             // program's own folder and moves with it.
             string folder = Text(IdFolder);

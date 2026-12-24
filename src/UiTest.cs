@@ -59,6 +59,7 @@ namespace Arp
                 cfg.FilenamePrefix = "Interview";
                 cfg.WindowTitle = "ARP";
                 cfg.AutoStart = true;
+                cfg.StartInTray = true;
                 cfg.GroupSplits = false;
                 cfg.SampleRate = "96000";
                 cfg.BitDepth = "32";
@@ -182,6 +183,8 @@ namespace Arp
                     (SettingsDialog.IdGroupSplits, "Group splits"),
                     (SettingsDialog.IdTitle, "Window title"),
                     (SettingsDialog.IdUpdateStartup, "Update on startup"),
+                    (SettingsDialog.IdStartWindows, "Start with Windows"),
+                    (SettingsDialog.IdStartInTray, "Start in the system tray"),
                     (SettingsDialog.IdCheckUpdates, "Check updates now"),
                     (SettingsDialog.IdNotifications, "Configure notifications"),
                     (SettingsDialog.IdSounds, "Configure sounds"),
@@ -236,6 +239,8 @@ namespace Arp
                 Eq(Win32.IsChecked(h, SettingsDialog.IdAutoStart), true, "auto-start checked from config");
                 Eq(Win32.IsChecked(h, SettingsDialog.IdGroupSplits), false, "group splits unchecked from config");
                 Eq(Win32.IsChecked(h, SettingsDialog.IdUpdateStartup), true, "update check checked from config");
+                Eq(Win32.IsChecked(h, SettingsDialog.IdStartInTray), true, "system tray checked from config");
+                Eq(Win32.IsChecked(h, SettingsDialog.IdStartWindows), Startup.Enabled, "start with Windows matches Windows");
 
                 // Input 2 carries a "None" row, and an unconfigured Input 1 a
                 // "Not selected" row rather than the first device preselected.

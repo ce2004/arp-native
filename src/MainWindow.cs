@@ -25,6 +25,22 @@ namespace Arp
         private const int TimerDisk = 4;
         private const int TimerShutdown = 5;
         private const int TimerAutoStart = 6;
+        private const int TimerTray = 7;
+
+        private const int MenuOpen = 1;
+        private const int MenuRecord = 2;
+        private const int MenuPause = 3;
+        private const int MenuExit = 4;
+
+        // Sent by the shell when the taskbar appears, at sign in or after
+        // Explorer restarts. Icons have to be added again then.
+        private static readonly uint TaskbarCreated = Win32.RegisterWindowMessageW("TaskbarCreated");
+
+        // Held only while the window is hidden, so a second launch can tell.
+        private const string TrayMutexName = @"Local\ArpRecorder.InTray";
+        private static readonly uint ShowFromTrayMessage = Win32.RegisterWindowMessageW("ArpRecorder.ShowFromTray");
+        private Mutex _trayMutex;
+        private int _trayAttempts;
 
         private readonly Config _cfg;
         private List<AudioDevice> _devices = new();
@@ -51,7 +67,13 @@ namespace Arp
         private int _splitCount = 1;
         private string _statusMsg = "Status: Ready";
 
-        public MainWindow(Config cfg) => _cfg = cfg;
+        private readonly bool _startInTray;
+
+        public MainWindow(Config cfg, bool startInTray = false)
+        {
+            _cfg = cfg;
+            _startInTray = startInTray;
+        }
 
         protected override byte[] BuildTemplate()
         {
@@ -78,6 +100,9 @@ namespace Arp
             Notifier.AppName = _cfg.WindowTitle; // notifications follow the window title
             Speech.ShouldSpeak = () => !_cfg.SpeakInFocusOnly || IsForeground();
 
+            // First, because the prompts below can wait a long time for an answer.
+            if (_startInTray) EnterTray();
+
             PopulateDevices();
 
             Enable(IdPause, false);
@@ -92,18 +117,7 @@ namespace Arp
             UpdateDashboard();
 
             string savedId = _cfg.DeviceId;
-            if (!string.IsNullOrEmpty(savedId) && !_devices.Exists(d => d.Id == savedId))
-            {
-                Critical(
-                    "CRITICAL: Your explicitly configured audio device is missing!\r\n\r\n" +
-                    "The device matching ID:\r\n'" + savedId + "'\r\n\r\ncould not be found. " +
-                    "It may be disconnected, powered off, or disabled in Windows.\r\n\r\n" +
-                    "For safety and privacy, this application WILL NOT automatically fall back to another microphone.\r\n\r\n" +
-                    "Action Required:\r\n" +
-                    "1. Reconnect your device and restart this application, OR\r\n" +
-                    "2. Open Settings and manually select a different input device.",
-                    "Device Not Found");
-            }
+            bool deviceMissing = !string.IsNullOrEmpty(savedId) && !_devices.Exists(d => d.Id == savedId);
 
             // Found before auto-start can begin a new session, but offered after
             // its timer is armed: the prompt is modal, and an unattended restart
@@ -145,6 +159,21 @@ namespace Arp
                 {
                     Win32.SetTimer(Hwnd, (UIntPtr)TimerAutoStart, 100, IntPtr.Zero);
                 }
+            }
+
+            // Shown once the auto-start timer is running. Right after sign in a
+            // USB microphone may only be slow to appear.
+            if (deviceMissing)
+            {
+                Critical(
+                    "CRITICAL: Your explicitly configured audio device is missing!\r\n\r\n" +
+                    "The device matching ID:\r\n'" + savedId + "'\r\n\r\ncould not be found. " +
+                    "It may be disconnected, powered off, or disabled in Windows.\r\n\r\n" +
+                    "For safety and privacy, this application WILL NOT automatically fall back to another microphone.\r\n\r\n" +
+                    "Action Required:\r\n" +
+                    "1. Reconnect your device and restart this application, OR\r\n" +
+                    "2. Open Settings and manually select a different input device.",
+                    "Device Not Found");
             }
 
             PromptRepairs(unfinished);
@@ -217,8 +246,15 @@ namespace Arp
         {
             result = IntPtr.Zero;
 
+            if (msg == TaskbarCreated && InTray) { TryAddTray(); return true; }
+            if (msg == ShowFromTrayMessage && InTray) { LeaveTray(); return true; }
+
             switch (msg)
             {
+                case Notifier.TrayMessage:
+                    if (InTray) OnTrayMessage((int)((long)lParam & 0xFFFF), wParam);
+                    return true;
+
                 case WmInvoke:
                     while (_uiQueue.TryDequeue(out var a))
                     {
@@ -296,9 +332,11 @@ namespace Arp
                     Win32.KillTimer(Hwnd, (UIntPtr)TimerAutoStart);
                     // Timers still fire under the Settings dialog; recording
                     // must not start behind it with settings half changed.
-                    if (_inSettings) _autoStartPending = true;
-                    else StartRecording();
+                    if (_inSettings) { _autoStartPending = true; break; }
+                    if (!_isRecording) PopulateDevices();
+                    StartRecording();
                     break;
+                case TimerTray: TryAddTray(); break;
             }
         }
 
@@ -348,6 +386,113 @@ namespace Arp
                 _statusMsg;
 
             SetList(IdOverview, overview);
+            if (InTray) Notifier.UpdateTray(TrayTip);
+        }
+
+        // ---- system tray ----
+
+        /// <summary>True while the window is hidden behind its system tray icon.</summary>
+        public bool InTray => _trayMutex != null;
+
+        private string TrayTip => _cfg.WindowTitle + ", " + _statusMsg;
+
+        private void EnterTray()
+        {
+            _trayMutex = new Mutex(false, TrayMutexName);
+            TryAddTray();
+        }
+
+        /// <summary>
+        /// Adds the icon, retrying for a while because at sign in the taskbar
+        /// may not exist yet. If it never works the window is shown instead: the
+        /// program must not end up running with no way to reach it.
+        /// </summary>
+        private void TryAddTray()
+        {
+            Win32.KillTimer(Hwnd, (UIntPtr)TimerTray);
+            if (!InTray) return;
+            if (Notifier.AddTray(TrayTip)) { _trayAttempts = 0; return; }
+
+            if (++_trayAttempts < 60)
+            {
+                Win32.SetTimer(Hwnd, (UIntPtr)TimerTray, 1000, IntPtr.Zero);
+                return;
+            }
+            Log.Warn("The system tray icon could not be added. Showing the window instead.");
+            LeaveTray();
+        }
+
+        private void RemoveTray()
+        {
+            if (!InTray) return;
+            Win32.KillTimer(Hwnd, (UIntPtr)TimerTray);
+            Notifier.RemoveTray();
+            _trayMutex.Dispose();
+            _trayMutex = null;
+        }
+
+        private void LeaveTray()
+        {
+            RemoveTray();
+            Win32.ShowWindow(Hwnd, Win32.SW_SHOWNORMAL);
+            // A prompt may be open over the hidden window, and it is what needs answering.
+            Win32.SetForegroundWindow(Win32.GetLastActivePopup(Hwnd));
+        }
+
+        private void OnTrayMessage(int evt, IntPtr position)
+        {
+            if (evt is Win32.NIN_SELECT or Win32.NIN_KEYSELECT) LeaveTray();
+            else if (evt == Win32.WM_CONTEXTMENU)
+            {
+                // Disabled means a prompt is open. Show that rather than a menu
+                // whose commands would run behind it.
+                if (!Win32.IsWindowEnabled(Hwnd)) LeaveTray();
+                else ShowTrayMenu((short)((long)position & 0xFFFF), (short)(((long)position >> 16) & 0xFFFF));
+            }
+        }
+
+        private void ShowTrayMenu(int x, int y)
+        {
+            IntPtr menu = Win32.CreatePopupMenu();
+            int choice;
+            try
+            {
+                uint busy = _shuttingDown ? Win32.MF_GRAYED : Win32.MF_STRING;
+                Win32.AppendMenuW(menu, Win32.MF_STRING, (UIntPtr)MenuOpen, "&Open");
+                Win32.AppendMenuW(menu, busy, (UIntPtr)MenuRecord, _isRecording ? "S&top Recording" : "&Start Recording");
+                if (_isRecording)
+                    Win32.AppendMenuW(menu, busy, (UIntPtr)MenuPause, _isPaused ? "R&esume" : "&Pause");
+                Win32.AppendMenuW(menu, Win32.MF_SEPARATOR, UIntPtr.Zero, null);
+                Win32.AppendMenuW(menu, Win32.MF_STRING, (UIntPtr)MenuExit, "E&xit");
+
+                // Without these two the menu does not take the keyboard, or
+                // stays open when something else is clicked.
+                Win32.SetForegroundWindow(Hwnd);
+                choice = Win32.TrackPopupMenu(menu, Win32.TPM_RETURNCMD | Win32.TPM_RIGHTBUTTON, x, y, 0, Hwnd, IntPtr.Zero);
+                Win32.PostMessageW(Hwnd, Win32.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+            }
+            finally
+            {
+                Win32.DestroyMenu(menu);
+            }
+
+            switch (choice)
+            {
+                case MenuOpen: LeaveTray(); break;
+                // The recording may have stopped by itself with the menu open.
+                case MenuRecord: if (!_shuttingDown) ToggleRecording(); break;
+                case MenuPause: if (_isRecording) TogglePause(); break;
+                case MenuExit: HandleClose(); break;
+            }
+        }
+
+        /// <summary>Asks a copy hidden in the system tray to show itself. False if there is none.</summary>
+        public static bool ShowCopyInTray()
+        {
+            if (!Mutex.TryOpenExisting(TrayMutexName, out var held)) return false;
+            held.Dispose();
+            Win32.AllowSetForegroundWindow(uint.MaxValue);
+            return Win32.PostMessageW(Win32.HWND_BROADCAST, ShowFromTrayMessage, IntPtr.Zero, IntPtr.Zero);
         }
 
         private void ShowStats(bool visible)
@@ -1284,6 +1429,7 @@ namespace Arp
         {
             _driveMonitor?.Stop();
             _autoResume?.Stop();
+            RemoveTray();
             Win32.DestroyWindow(Hwnd);
             Win32.PostQuitMessage(0);
         }

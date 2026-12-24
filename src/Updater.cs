@@ -32,7 +32,7 @@ namespace Arp
     /// </summary>
     internal static class Updater
     {
-        public const string CurrentVersion = "v2.3.0";
+        public const string CurrentVersion = "v2.4.0";
         private const string Repo = "ce2004/arp-native";
 
         /// <summary>Suffix given to the outgoing executable while it is still running.</summary>
@@ -406,6 +406,7 @@ namespace Arp
                     WorkingDirectory = dir,
                 });
 
+                Notifier.RemoveTray();
                 Environment.Exit(0);
             }
             catch (Exception e)

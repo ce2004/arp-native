@@ -21,11 +21,13 @@ namespace Arp
         private const int NIM_ADD = 0;
         private const int NIM_MODIFY = 1;
         private const int NIM_DELETE = 2;
+        private const int NIM_SETVERSION = 4;
 
         private const uint NIF_MESSAGE = 0x01;
         private const uint NIF_ICON = 0x02;
         private const uint NIF_TIP = 0x04;
         private const uint NIF_INFO = 0x10;
+        private const uint NIF_SHOWTIP = 0x80;
 
         private const uint NIIF_INFO = 0x01;
         private const uint NIIF_WARNING = 0x02;
@@ -136,6 +138,49 @@ namespace Arp
             })
             { IsBackground = true, Name = "NotifyReaper" };
             t.Start();
+        }
+
+        // ---- the icon the program lives behind while its window is hidden ----
+
+        public const int TrayMessage = Win32.WM_APP + 101;
+        private const uint TrayId = 0x10000; // clear of the notification ids
+
+        private static NOTIFYICONDATAW TrayData(string tip)
+        {
+            var data = new NOTIFYICONDATAW
+            {
+                cbSize = (uint)sizeof(NOTIFYICONDATAW),
+                hWnd = _owner,
+                uID = TrayId,
+                uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP | NIF_MESSAGE,
+                uCallbackMessage = TrayMessage,
+                hIcon = Win32.LoadIconW(IntPtr.Zero, IDI_APPLICATION),
+                uTimeoutOrVersion = 4, // reports Enter and the menu key, not just the mouse
+            };
+            Copy(data.szTip, 128, Flatten(tip));
+            return data;
+        }
+
+        /// <summary>Adds the icon. False if the notification area is not there yet, as early in sign in.</summary>
+        public static bool AddTray(string tip)
+        {
+            var data = TrayData(tip);
+            Shell_NotifyIconW(NIM_DELETE, &data);
+            if (!Shell_NotifyIconW(NIM_ADD, &data)) return false;
+            Shell_NotifyIconW(NIM_SETVERSION, &data);
+            return true;
+        }
+
+        public static void UpdateTray(string tip)
+        {
+            var data = TrayData(tip);
+            Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
+
+        public static void RemoveTray()
+        {
+            var data = TrayData("");
+            Shell_NotifyIconW(NIM_DELETE, &data);
         }
 
         /// <summary>

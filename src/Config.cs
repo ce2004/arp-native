@@ -131,6 +131,7 @@ namespace Arp
         public bool ContinueOnMicDisconnect { get => B("continue_on_mic_disconnect", false); set => Set("continue_on_mic_disconnect", value); }
         public bool ConfirmExit { get => B("confirm_exit", true); set => Set("confirm_exit", value); }
         public bool CheckUpdatesStartup { get => B("check_updates_startup", true); set => Set("check_updates_startup", value); }
+        public bool StartInTray { get => B("start_in_tray", false); set => Set("start_in_tray", value); }
         public bool SndStart { get => B("snd_start", true); set => Set("snd_start", value); }
         public bool SndStop { get => B("snd_stop", true); set => Set("snd_stop", value); }
         public bool SndPause { get => B("snd_pause", true); set => Set("snd_pause", value); }
