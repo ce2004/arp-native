@@ -32,7 +32,7 @@ namespace Arp
     /// </summary>
     internal static class Updater
     {
-        public const string CurrentVersion = "v2.2.4";
+        public const string CurrentVersion = "v2.3.0";
         private const string Repo = "ce2004/arp-native";
 
         /// <summary>Suffix given to the outgoing executable while it is still running.</summary>
@@ -313,11 +313,19 @@ namespace Arp
             }
         }
 
-        public static void Offer(IntPtr owner, UpdateInfo info)
+        /// <summary>
+        /// Offers an update and installs it if accepted. Installing ends the
+        /// process, so <paramref name="blocked"/> is asked again after the
+        /// answer: a recording can start on its own while the offer is open.
+        /// Returns false when the update was accepted but could not go ahead.
+        /// </summary>
+        public static bool Offer(IntPtr owner, UpdateInfo info, Func<bool> blocked = null)
         {
             var dlg = new UpdateDialog(CurrentVersion, info.Version, info.ReleaseNotes);
-            if ((long)dlg.ShowModal(owner) != 1) return;
+            if ((long)dlg.ShowModal(owner) != 1) return true;
+            if (blocked != null && blocked()) return false;
             Apply(owner, info);
+            return true;
         }
 
         // ---- install ----

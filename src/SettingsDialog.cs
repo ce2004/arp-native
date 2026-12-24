@@ -76,6 +76,7 @@ namespace Arp
         internal const int IdDelayUnit = 2023;
         internal const int IdMaxLenUnit = 2024;
         internal const int IdSplitUnit = 2025;
+        internal const int IdFormat = 2026;
 
         private readonly Config _cfg;
         private readonly List<AudioDevice> _devices;
@@ -118,6 +119,8 @@ namespace Arp
             b.Combo(IdChannels, 98, 150, 110, 80);
             b.Label("B&uffer Size (Frames):", 10, 167, 84, 9);
             b.Combo(IdBuffer, 98, 164, 110, 100);
+            b.Label("&File Format:", 218, 125, 110, 9);
+            b.Combo(IdFormat, 218, 136, 110, 60);
 
             b.GroupBox("File, Delay && Auto-Split Settings", 4, 180, 332, 100);
             b.Label("File &Prefix:", 10, 193, 84, 9);
@@ -169,6 +172,10 @@ namespace Arp
             foreach (string r in WithCurrent(new[] { "512", "1024", "2048", "4096", "8192" },
                          _cfg.BufferSize.ToString(CultureInfo.InvariantCulture)))
                 Win32.ComboAdd(Hwnd, IdBuffer, r, 0);
+
+            Win32.ComboAdd(Hwnd, IdFormat, "WAV, uncompressed", 0);
+            Win32.ComboAdd(Hwnd, IdFormat, "FLAC, highest compression", 0);
+            Win32.ComboSetSel(Hwnd, IdFormat, _cfg.FileFormat == RecordingFile.Flac ? 1 : 0);
 
             Win32.ComboSelectByText(Hwnd, IdSampleRate, _cfg.SampleRate);
             Win32.ComboSelectByText(Hwnd, IdBitDepth, _cfg.BitDepth);
@@ -380,6 +387,19 @@ namespace Arp
                 if (!proceed) return false;
             }
 
+            string format = Win32.ComboGetSel(Hwnd, IdFormat) == 1 ? RecordingFile.Flac : RecordingFile.Wav;
+            string bitDepth = Win32.ComboGetText(Hwnd, IdBitDepth);
+            if (format == RecordingFile.Flac && bitDepth == "32")
+            {
+                if (!AskYesNo(
+                        "FLAC recordings can be 16 or 24 bit, not 32.\r\n\r\n" +
+                        "Do you want to record FLAC at 24 bit? Choose No to go back and change the format or bit depth.",
+                        "FLAC Bit Depth"))
+                    return false;
+                bitDepth = "24";
+                Win32.ComboSelectByText(Hwnd, IdBitDepth, bitDepth);
+            }
+
             _cfg.DeviceId = d1;
             _cfg.Device2Id = d2;
 
@@ -390,7 +410,8 @@ namespace Arp
             _cfg.GroupSplits = Checked(IdGroupSplits);
 
             _cfg.SampleRate = Win32.ComboGetText(Hwnd, IdSampleRate);
-            _cfg.BitDepth = Win32.ComboGetText(Hwnd, IdBitDepth);
+            _cfg.BitDepth = bitDepth;
+            _cfg.FileFormat = format;
             _cfg.Channels = Win32.ComboGetSel(Hwnd, IdChannels) == 0 ? "1" : "2";
             _cfg.FilenamePrefix = Text(IdPrefix);
 

@@ -41,6 +41,7 @@ namespace Arp
         private bool _inSettings;
         private bool _autoStartPending;
         private bool _resumePending;
+        private bool _sessionEnding;
         private UpdateInfo _pendingUpdate;
         private bool _handlingDisconnect;
         private bool _notifyOnStop = true;
@@ -162,13 +163,17 @@ namespace Arp
                 return;
             }
             _pendingUpdate = null;
-            Updater.Offer(Hwnd, info);
+            if (Updater.Offer(Hwnd, info, () => _isRecording || _shuttingDown)) return;
+
+            _pendingUpdate = info;
+            Info("A recording started while the update was being offered. The update will be offered again " +
+                 "when the recording is saved.", "Update Postponed");
         }
 
         /// <summary>Runs whatever was held back while recording or in Settings.</summary>
         private void RunDeferred()
         {
-            if (_isRecording || _shuttingDown || _inSettings) return;
+            if (_isRecording || _shuttingDown || _inSettings || _sessionEnding) return;
 
             if (_resumePending || _autoStartPending)
             {
@@ -238,6 +243,15 @@ namespace Arp
                     // Left at zero, it told Windows not to shut down.
                     Win32.SetWindowLongPtr(Hwnd, Win32.DWLP_MSGRESULT, (IntPtr)1);
                     result = (IntPtr)1;
+                    return true;
+
+                case Win32.WM_ENDSESSION:
+                    // Zero means the shutdown was called off, so carry on.
+                    if (wParam == IntPtr.Zero && _sessionEnding)
+                    {
+                        _sessionEnding = false;
+                        Post(RunDeferred);
+                    }
                     return true;
 
                 case Win32.WM_ACTIVATE:
@@ -433,13 +447,10 @@ namespace Arp
             try
             {
                 int sr = ParseInt(_cfg.SampleRate, 48000);
-                int ch = ParseInt(_cfg.Channels, 2);
-                int bd = ParseInt(_cfg.BitDepth, 24);
 
                 long frames = _rec.TotalFramesWritten;
                 long seconds = sr > 0 ? frames / sr : 0;
-                double bytes = (double)frames * ch * (bd / 8.0);
-                double mb = bytes / (1024 * 1024);
+                double mb = _rec.CurrentFileBytes / (1024.0 * 1024);
 
                 long m = seconds / 60, s = seconds % 60;
                 string timeStr = "Recording time, " + (m > 0
@@ -558,13 +569,12 @@ namespace Arp
             int ch = ParseInt(_cfg.Channels, 2);
             int bufSize = _cfg.BufferSize;
 
+            bool lowSpace = false;
             try
             {
                 var di = new DriveInfo(root);
                 double bytesPerHour = (double)sr * ch * (bd / 8.0) * 3600;
-                if (di.AvailableFreeSpace < bytesPerHour * 0.25)
-                    Warn("You have very little disk space left on this drive (less than 15 minutes of recording time)!",
-                        "Low Disk Space");
+                lowSpace = di.AvailableFreeSpace < bytesPerHour * 0.25;
             }
             catch (Exception e)
             {
@@ -653,6 +663,9 @@ namespace Arp
 
                 PlaySound("start");
                 Notify("Recording Started", "Audio recording has begun.", "notify_start_stop");
+
+                // Recording by hand settles what the watcher was waiting for.
+                _autoResume?.Stop();
             }
             catch (Exception e)
             {
@@ -663,7 +676,14 @@ namespace Arp
                 ShowStats(false);
                 Log.Error("Failed to start recording: " + e.Message, e);
                 Critical("Failed to start recording.\r\n\r\nError: " + e.Message, "Audio Error");
+                return;
             }
+
+            // After the recording is running, so that one started unattended
+            // does not sit waiting for someone to answer this.
+            if (lowSpace)
+                Warn("You have very little disk space left on this drive (less than 15 minutes of recording time)!",
+                    "Low Disk Space");
         }
 
         private void TogglePause()
@@ -770,7 +790,7 @@ namespace Arp
             ShowStats(false);
             RestoreFocus(IdRecord);
 
-            _statusMsg = "Status: Ready";
+            _statusMsg = _autoResume != null && _autoResume.IsRunning ? WaitingStatus(_autoResume.Missing) : "Status: Ready";
             UpdateDashboard();
             PlaySound("stop");
 
@@ -790,6 +810,17 @@ namespace Arp
                         msg = "File finalization failed. The recording may be incomplete.";
                         level = Notifier.Level.Error;
                         Speak("Warning. File finalization failed.");
+                        break;
+                    case FinalizationStatus.NothingRecorded:
+                        msg = "Stopped before any audio was recorded.";
+                        level = Notifier.Level.Warning;
+                        Speak(msg);
+                        break;
+                    case FinalizationStatus.Recording:
+                        // The writer is still busy after the wait ran out.
+                        msg = "The file is still being written. Please check it before relying on it.";
+                        level = Notifier.Level.Warning;
+                        Speak(msg);
                         break;
                     case FinalizationStatus.ClosedWithWarnings:
                         msg = "Saved with warnings. Please verify the recording.";
@@ -811,7 +842,8 @@ namespace Arp
                         }
                         break;
                 }
-                Notify("Recording Saved", msg, "notify_start_stop", level);
+                Notify(session.Finalization is FinalizationStatus.Success or FinalizationStatus.ClosedWithWarnings
+                    ? "Recording Saved" : "Recording Stopped", msg, "notify_start_stop", level);
             }
 
             if (_pendingClose)
@@ -888,9 +920,8 @@ namespace Arp
                 if (wasRecording && _cfg.AutoResumeUnattended)
                 {
                     StartAutoResume("drive");
-                    string msg = "Waiting for output drive to reconnect before resuming...";
-                    Speak(msg);
-                    _statusMsg = "Status: Error - " + msg;
+                    Speak(WaitingFor("drive"));
+                    _statusMsg = WaitingStatus("drive");
                     UpdateDashboard();
                     return;
                 }
@@ -935,15 +966,23 @@ namespace Arp
             if (_cfg.AutoResumeUnattended)
             {
                 StartAutoResume("mic");
-                string wait = "Waiting for microphone to reconnect before resuming...";
-                Speak(wait);
-                _statusMsg = "Status: Error - " + wait;
+                Speak(WaitingFor("mic"));
+                _statusMsg = WaitingStatus("mic");
                 UpdateDashboard();
                 return;
             }
 
             Critical(msg, "Microphone Disconnected");
         }
+
+        private static string WaitingFor(string missing) => missing switch
+        {
+            "drive" => "Waiting for output drive to reconnect before resuming...",
+            "mic" => "Waiting for microphone to reconnect before resuming...",
+            _ => "Waiting for output drive and microphone to reconnect before resuming...",
+        };
+
+        private static string WaitingStatus(string missing) => "Status: Error - " + WaitingFor(missing);
 
         private void StartAutoResume(string missing)
         {
@@ -960,6 +999,7 @@ namespace Arp
         private void HandleAutoResume(string missing)
         {
             _autoResume?.Stop();
+            if (_isRecording) return; // already started by hand
 
             // Still finalizing the session that just failed, or Settings is
             // open: StartRecording would refuse or start behind the dialog,
@@ -1000,6 +1040,8 @@ namespace Arp
                 int ch = ParseInt(_cfg.Channels, 2);
                 int bd = ParseInt(_cfg.BitDepth, 24);
 
+                // FLAC is judged at the WAV rate too: noise barely compresses, and
+                // a warning that comes early costs less than one that comes late.
                 double bytesPerSecond = (double)sr * ch * (bd / 8.0);
                 if (bytesPerSecond == 0) return;
 
@@ -1117,7 +1159,7 @@ namespace Arp
                     long res = (long)new RepairDialog(filepath).ShowModal(Hwnd);
                     if (res == 1)
                     {
-                        if (WavFile.Repair(filepath))
+                        if (RecordingFile.Repair(filepath))
                         {
                             Info("The audio file was successfully repaired and should now be playable.",
                                 "Repair Successful");
@@ -1218,6 +1260,9 @@ namespace Arp
         /// </summary>
         private void HandleEndSession()
         {
+            // Nothing held back may run now: starting a recording or showing
+            // the update offer would hold up the shutdown.
+            _sessionEnding = true;
             if (!_isRecording && !_shuttingDown) return;
 
             _pendingClose = false; // do not destroy the window mid-pump

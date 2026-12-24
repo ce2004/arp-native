@@ -62,6 +62,7 @@ namespace Arp
                 cfg.GroupSplits = false;
                 cfg.SampleRate = "96000";
                 cfg.BitDepth = "32";
+                cfg.FileFormat = RecordingFile.Flac;
                 cfg.Channels = "1";
                 cfg.BufferSize = 8192;
                 cfg.In1Route = "Left Channel Only";
@@ -169,6 +170,7 @@ namespace Arp
                     (SettingsDialog.IdBitDepth, "Bit depth"),
                     (SettingsDialog.IdChannels, "Channels"),
                     (SettingsDialog.IdBuffer, "Buffer size"),
+                    (SettingsDialog.IdFormat, "File format"),
                     (SettingsDialog.IdPrefix, "File prefix"),
                     (SettingsDialog.IdAutoStart, "Auto-start"),
                     (SettingsDialog.IdDelay, "Start delay"),
@@ -196,6 +198,8 @@ namespace Arp
                 Eq(ComboCount(h, SettingsDialog.IdBitDepth), 3, "three bit depths");
                 Eq(ComboCount(h, SettingsDialog.IdChannels), 2, "mono and stereo");
                 Eq(ComboCount(h, SettingsDialog.IdBuffer), 5, "five buffer sizes");
+                Eq(ComboCount(h, SettingsDialog.IdFormat), 2, "WAV and FLAC");
+                Eq(Win32.ComboGetText(h, SettingsDialog.IdFormat), "FLAC, highest compression", "file format selected from config");
 
                 Eq(Win32.ComboGetText(h, SettingsDialog.IdSampleRate), "96000", "sample rate selected from config");
                 Eq(Win32.ComboGetText(h, SettingsDialog.IdBitDepth), "32", "bit depth selected from config");

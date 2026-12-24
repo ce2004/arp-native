@@ -15,6 +15,7 @@ namespace Arp
     /// Defaults to a loopback (output) endpoint so no microphone is opened.
     /// Run with: ArpRecorder.exe --captest [seconds] [--device &lt;id&gt;] [--split &lt;secs&gt;]
     ///                                     [--rate N] [--bits N] [--channels N] [--buffer N]
+    ///                                     [--format wav|flac]
     /// </summary>
     internal static class CaptureTest
     {
@@ -42,6 +43,7 @@ namespace Arp
             int seconds = 4;
             int splitSecs = 0;
             int rate = 48000, bits = 24, channels = 2, buffer = 2048;
+            string format = RecordingFile.Wav;
             string deviceId = null;
             string device2Id = null;
             bool keep = false;
@@ -52,6 +54,7 @@ namespace Arp
                 {
                     case "--device": deviceId = Next(args, ref i); break;
                     case "--device2": device2Id = Next(args, ref i); break;
+                    case "--format": format = Next(args, ref i); break;
                     case "--keep": keep = true; break;
                     case "--split": splitSecs = int.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                     case "--rate": rate = int.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
@@ -92,7 +95,7 @@ namespace Arp
 
                 Say("Device : " + mic.DisplayName);
                 if (mic2 != null) Say("Device2: " + mic2.DisplayName);
-                Say("Format : " + rate + " Hz, " + bits + "-bit, " + channels + " ch, buffer " + buffer + " frames");
+                Say("Format : " + format + ", " + rate + " Hz, " + bits + "-bit, " + channels + " ch, buffer " + buffer + " frames");
                 Say("Length : " + seconds + " s" + (splitSecs > 0 ? ", splitting every " + splitSecs + " s" : ""));
                 Say("Folder : " + dir);
                 Say("");
@@ -103,6 +106,7 @@ namespace Arp
                     SampleRate = rate.ToString(CultureInfo.InvariantCulture),
                     BitDepth = bits.ToString(CultureInfo.InvariantCulture),
                     Channels = channels.ToString(CultureInfo.InvariantCulture),
+                    FileFormat = format,
                     BufferSize = buffer,
                     AutoSplitSecs = splitSecs,
                     GroupSplits = splitSecs > 0,
@@ -165,7 +169,7 @@ namespace Arp
                 Say("   Stall events: " + stalls.Count +
                     (stalls.Count > 0 ? "  (warning only; recording continued)" : ""));
 
-                var files = new List<string>(Directory.GetFiles(rec.SessionFolder, "*.wav"));
+                var files = new List<string>(Directory.GetFiles(rec.SessionFolder, "*." + cfg.FileFormat));
                 files.Sort(StringComparer.Ordinal);
                 Say("");
                 Say("Files written: " + files.Count);
@@ -174,12 +178,13 @@ namespace Arp
                 foreach (string f in files)
                 {
                     var fi = new FileInfo(f);
-                    long dataBytes = fi.Length - 80;
-                    long frames = dataBytes / (channels * (bits / 8));
+                    long frames = cfg.FileFormat == RecordingFile.Flac
+                        ? FlacDecoder.Decode(File.ReadAllBytes(f)).Samples
+                        : (fi.Length - 80) / (channels * (bits / 8));
                     totalFrames += frames;
                     Say("   " + Path.GetFileName(f) + "  " + fi.Length + " bytes, " + frames + " frames, " +
                         (frames / (double)rate).ToString("F2", CultureInfo.InvariantCulture) + " s");
-                    Check(WavFile.Verify(f, channels, rate), Path.GetFileName(f) + " verifies as a valid WAV");
+                    Check(RecordingFile.Verify(f, channels, rate), Path.GetFileName(f) + " verifies as a valid file");
                 }
 
                 Check(files.Count > 0, "at least one file produced");

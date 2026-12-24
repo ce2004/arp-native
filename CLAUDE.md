@@ -9,8 +9,9 @@ WHAT IT IS
 
 One exe per architecture (win-arm64, win-x64). Raw Win32 plus NativeAOT, no
 WinForms, no NuGet packages. The main window is a modeless dialog driven by
-IsDialogMessage. Recordings are RF64 wav. Settings, log and crash record live in
-%LOCALAPPDATA%\Audio Recorder Pro, shared with the older Python build.
+IsDialogMessage. Recordings are RF64 wav, or FLAC if chosen in Settings.
+Settings, log and crash record live in %LOCALAPPDATA%\Audio Recorder Pro, shared
+with the older Python build.
 
 RULES
 
@@ -47,5 +48,6 @@ Repo: github.com/ce2004/arp-native (must stay public for the updater).
 WHERE THINGS ARE
 
 MainWindow.cs is the dashboard and recording state machine. Recorder.cs holds
-capture threads and the writer, Wav.cs the RF64 writer and repair, Wasapi.cs the
+capture threads and the writer, Wav.cs the RF64 writer and repair, Flac.cs the
+FLAC encoder and repair, FlacTest.cs its decoder and checks, Wasapi.cs the
 audio COM interop, Updater.cs the self update, Speech.cs the NVDA client.

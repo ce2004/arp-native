@@ -9,7 +9,7 @@ namespace Arp
     /// for the Python build's format='RF64'. RF64 is what allows a recording to
     /// pass 4 GB, which a 48 kHz/24-bit/stereo session reaches in about 4 hours.
     /// </summary>
-    internal sealed class Rf64Writer : IDisposable
+    internal sealed class Rf64Writer : IRecordingWriter
     {
         // Header layout, fixed so the offsets the repair routine seeks to are
         // exactly where the Python build expects them:
@@ -201,18 +201,17 @@ namespace Arp
     {
         /// <summary>
         /// Port of the Python build's repair_wav_file: rebuilds the size fields
-        /// of a RIFF or RF64 file that was never closed, keeping a .backup
-        /// alongside until the result verifies.
+        /// of a RIFF or RF64 file that was never closed. Only the header is
+        /// written to, so that is all that is kept to put back on failure. A
+        /// copy of the whole recording could take minutes or fill the disk.
         /// </summary>
         public static bool Repair(string filepath)
         {
-            string backupPath = filepath + ".backup";
+            byte[] original = null;
             try
             {
                 long filesize = new FileInfo(filepath).Length;
                 if (filesize < 44) return false;
-
-                File.Copy(filepath, backupPath, true);
 
                 using (var fs = new FileStream(filepath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 {
@@ -225,6 +224,7 @@ namespace Arp
 
                     int dataOffset = IndexOf(head, read, "data");
                     if (dataOffset < 0) throw new Exception("No data chunk found");
+                    original = head.AsSpan(0, read).ToArray();
 
                     Span<byte> u32 = stackalloc byte[4];
                     Span<byte> u64 = stackalloc byte[8];
@@ -259,7 +259,10 @@ namespace Arp
                         BinaryPrimitives.WriteUInt32LittleEndian(u32, 0xFFFFFFFF);
                         fs.Write(u32);
 
+                        // A crash can cut the last sample short. Count whole ones.
+                        var fmt = ReadFormat(head, read);
                         long actualDataSize = filesize - (dataOffset + 8);
+                        if (fmt.blockAlign > 0) actualDataSize -= actualDataSize % fmt.blockAlign;
                         fs.Seek(28, SeekOrigin.Begin);
                         BinaryPrimitives.WriteUInt64LittleEndian(u64, (ulong)actualDataSize);
                         fs.Write(u64);
@@ -267,7 +270,6 @@ namespace Arp
                         // The Python version stops here and leaves sampleCount
                         // stale; filling it in keeps players that trust it from
                         // reporting the wrong duration.
-                        var fmt = ReadFormat(head, read);
                         if (fmt.blockAlign > 0)
                         {
                             fs.Seek(36, SeekOrigin.Begin);
@@ -281,7 +283,6 @@ namespace Arp
 
                 if (!Verify(filepath)) throw new Exception("Validation failed");
 
-                try { File.Delete(backupPath); } catch { }
                 return true;
             }
             catch (Exception e)
@@ -289,7 +290,11 @@ namespace Arp
                 Log.Error("Error repairing WAV: " + e.Message);
                 try
                 {
-                    if (File.Exists(backupPath)) File.Copy(backupPath, filepath, true);
+                    if (original != null)
+                    {
+                        using var fs = new FileStream(filepath, FileMode.Open, FileAccess.Write, FileShare.None);
+                        fs.Write(original);
+                    }
                 }
                 catch
                 {

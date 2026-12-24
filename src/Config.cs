@@ -104,6 +104,12 @@ namespace Arp
 
         public string SampleRate { get => S("sample_rate", "48000"); set => Set("sample_rate", value); }
         public string BitDepth { get => S("bit_depth", "24"); set => Set("bit_depth", value); }
+        /// <summary>"wav" or "flac". Anything else, such as a hand edit, means wav.</summary>
+        public string FileFormat
+        {
+            get => S("file_format", RecordingFile.Wav) == RecordingFile.Flac ? RecordingFile.Flac : RecordingFile.Wav;
+            set => Set("file_format", value);
+        }
         public string Channels { get => S("channels", "2"); set => Set("channels", value); }
         public string FilenamePrefix { get => S("filename_prefix", ""); set => Set("filename_prefix", value); }
         public int AutoSplitSecs { get => I("auto_split_secs", 0); set => Set("auto_split_secs", value); }

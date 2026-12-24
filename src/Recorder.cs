@@ -16,6 +16,7 @@ namespace Arp
         Success,
         ClosedWithWarnings,
         FinalizationFailed,
+        NothingRecorded,
     }
 
     internal sealed class RecordingSession
@@ -174,6 +175,7 @@ namespace Arp
         private InputReader _r1, _r2;
 
         private long _totalFramesWritten;
+        private long _currentFileBytes;
         private volatile string _currentFilename;
         private volatile bool _isPaused;
         private volatile bool _needsSplit;
@@ -195,6 +197,8 @@ namespace Arp
         public string SessionFolder { get; private set; }
         public string CurrentFilename => _currentFilename;
         public long TotalFramesWritten => Interlocked.Read(ref _totalFramesWritten);
+        /// <summary>Audio bytes in the current file, after compression if there is any.</summary>
+        public long CurrentFileBytes => Interlocked.Read(ref _currentFileBytes);
         public int SplitCount => _splitCount;
         public RecordingSession Session => _session;
 
@@ -235,6 +239,7 @@ namespace Arp
             _needsSplit = false;
             _isPaused = false;
             Interlocked.Exchange(ref _totalFramesWritten, 0);
+            Interlocked.Exchange(ref _currentFileBytes, 0);
 
             if (_cfg.GroupSplits && splitSecs > 0)
             {
@@ -251,18 +256,23 @@ namespace Arp
                 string.IsNullOrEmpty(prefix) ? sessionId : prefix + "_" + sessionId);
             string partStr = splitSecs > 0 ? "_part" + _splitCount.ToString("D4", CultureInfo.InvariantCulture) : "";
 
-            string candidate = baseName + partStr + ".wav";
+            string format = _cfg.FileFormat;
+            string ext = "." + format;
+            bitDepth = RecordingFile.EffectiveBitDepth(format, bitDepth);
+
+            string candidate = baseName + partStr + ext;
             int counter = 1;
             while (File.Exists(candidate))
             {
-                candidate = baseName + "_" + counter + partStr + ".wav";
+                candidate = baseName + "_" + counter + partStr + ext;
                 counter++;
             }
             _currentFilename = candidate;
 
             Log.Info("Starting recording session: " + sessionId);
             Log.Info(string.Format(CultureInfo.InvariantCulture,
-                "Sample Rate: {0}, Channels: {1}, Bits: {2}, Buffer: {3}", sampleRate, channels, bitDepth, bufferFrames));
+                "Format: {4}, Sample Rate: {0}, Channels: {1}, Bits: {2}, Buffer: {3}",
+                sampleRate, channels, bitDepth, bufferFrames, format));
             Log.Info("Mic 1: " + mic1.Id);
             if (mic2 != null) Log.Info("Mic 2: " + mic2.Id);
 
@@ -271,7 +281,8 @@ namespace Arp
                 ? null
                 : new InputReader(2, mic2.Id, mic2.IsLoopback, sampleRate, bufferFrames, _session, _session.Clock);
 
-            _writer = new Thread(() => WriteLoop(sampleRate, channels, bitDepth, bufferFrames, prefix, mic2 != null))
+            _writer = new Thread(() => WriteLoop(format, sampleRate, channels, bitDepth, bufferFrames, prefix,
+                mic1.IsLoopback, mic2 != null && mic2.IsLoopback))
             {
                 IsBackground = true,
                 Name = "Writer",
@@ -282,9 +293,11 @@ namespace Arp
             _writer.Start();
         }
 
-        private void WriteLoop(int sr, int ch, int bitDepth, int bufferFrames, string prefix, bool hasMic2)
+        private void WriteLoop(string format, int sr, int ch, int bitDepth, int bufferFrames, string prefix,
+            bool loopback1, bool loopback2)
         {
-            Rf64Writer file = null;
+            IRecordingWriter file = null;
+            string ext = "." + format;
             var session = _session;
             string in1Route = _cfg.In1Route;
             string in2Route = _cfg.In2Route;
@@ -325,7 +338,7 @@ namespace Arp
                     return;
                 }
 
-                file = new Rf64Writer(_currentFilename, sr, ch, bitDepth);
+                file = RecordingFile.Create(_currentFilename, format, sr, ch, bitDepth);
 
                 bool mic1Failed = false, mic2Failed = false, abort = false;
                 bool mic1Silent = false, mic2Silent = false;
@@ -335,7 +348,9 @@ namespace Arp
                 double now = Now(session);
                 double lastFlush = now, lastFrameTime = now;
                 double lastMic1Real = now, lastMic2Real = now;
-                double lastJournal = now;
+
+                // Blocks of silence written since either input last had audio.
+                int idleBlocks = 0;
 
                 while (!session.StopEvent.IsSet && !abort)
                 {
@@ -347,7 +362,16 @@ namespace Arp
 
                     if (s1 == 0 && s2 == 0)
                     {
-                        Thread.Sleep(10);
+                        // An output with nothing playing delivers no audio at
+                        // all, so silence is written to match the clock and a
+                        // pause keeps its real length. A microphone gets that
+                        // only after a second: before then the audio may just
+                        // be late, and still arrive from the device's buffer.
+                        double idleSince = _r2 == null ? lastMic1Real : Math.Max(lastMic1Real, lastMic2Real);
+                        bool byClock = loopback1 && (_r2 == null || loopback2) || Now(session) - idleSince > 1.0;
+                        double due = (byClock ? idleSince + idleBlocks * blockDuration : lastFrameTime) +
+                                     blockDuration + 0.05;
+                        if (Now(session) <= due) Thread.Sleep(10);
 
                         // Readers also end when Stop is pressed, and one can
                         // finish inside that sleep. That is not an unplugged mic.
@@ -370,10 +394,10 @@ namespace Arp
                             if (!willContinue) break;
                         }
 
-                        // Below the deadline there is nothing to do but spin;
+                        // Before the deadline there is nothing to do but wait;
                         // past it, fall through and let the timed dequeue insert
                         // silence so the timeline keeps advancing.
-                        if (Now(session) - lastFrameTime <= blockDuration + 0.05) continue;
+                        if (Now(session) <= due) continue;
                         lastFrameTime = Now(session);
                     }
 
@@ -394,7 +418,7 @@ namespace Arp
                         ts1 = Now(session);
                         data1 = silence;
                         len1 = blockFloats;
-                        Interlocked.Increment(ref session.SilenceBlocks);
+                        if (!loopback1) Interlocked.Increment(ref session.SilenceBlocks);
                     }
 
                     float[] data2 = null;
@@ -426,7 +450,7 @@ namespace Arp
                             mic2Silent = true;
                             data2 = silence;
                             len2 = blockFloats;
-                            Interlocked.Increment(ref session.SilenceBlocks);
+                            if (!loopback2) Interlocked.Increment(ref session.SilenceBlocks);
                             break;
                         }
                     }
@@ -438,11 +462,13 @@ namespace Arp
 
                         if (!mic1Silent) lastMic1Real = curr;
                         if (_r2 != null && !mic2Silent) lastMic2Real = curr;
+                        idleBlocks = mic1Silent && (_r2 == null || mic2Silent) ? idleBlocks + 1 : 0;
 
                         // A stall is reported, not acted on. Recovery is
                         // reported too, which is why the flag is cleared rather
                         // than latched: an input that comes back should say so.
-                        if (curr - lastMic1Real > 2.0 && !mic1Stalled)
+                        // A quiet output is not a stall. Nothing is playing.
+                        if (curr - lastMic1Real > 2.0 && !mic1Stalled && !loopback1)
                         {
                             mic1Stalled = true;
                             Log.Warn("Mic 1 stalled: no blocks received for 2 seconds. Recording continues.");
@@ -457,7 +483,7 @@ namespace Arp
 
                         if (_r2 != null)
                         {
-                            if (curr - lastMic2Real > 2.0 && !mic2Stalled)
+                            if (curr - lastMic2Real > 2.0 && !mic2Stalled && !loopback2)
                             {
                                 mic2Stalled = true;
                                 Log.Warn("Mic 2 stalled: no blocks received for 2 seconds. Recording continues.");
@@ -489,13 +515,13 @@ namespace Arp
 
                         file.Write(routed1, 0, outCount);
                         Interlocked.Add(ref _totalFramesWritten, frames);
+                        Interlocked.Exchange(ref _currentFileBytes, file.DataBytes);
 
                         if (curr - lastFlush > 2.0)
                         {
                             file.Flush();
                             lastFlush = curr;
                             WriteJournal(sr, ch, bitDepth, false);
-                            lastJournal = curr;
                         }
 
                         if (_needsSplit)
@@ -511,6 +537,7 @@ namespace Arp
                             }
                             catch (Exception closeErr)
                             {
+                                session.ErrorState = closeErr.Message;
                                 Log.Error("Failed to close split file: " + closeErr.Message);
                                 OnError?.Invoke("Failed to close split file: " + closeErr.Message);
                                 break;
@@ -530,18 +557,18 @@ namespace Arp
                                 string.IsNullOrEmpty(prefix) ? timestamp : prefix + "_" + timestamp);
                             string partStr = "_part" + _splitCount.ToString("D4", CultureInfo.InvariantCulture);
 
-                            string next = nextBase + partStr + ".wav";
+                            string next = nextBase + partStr + ext;
                             int counter = 1;
                             while (File.Exists(next))
                             {
-                                next = nextBase + "_" + counter + partStr + ".wav";
+                                next = nextBase + "_" + counter + partStr + ext;
                                 counter++;
                             }
                             _currentFilename = next;
 
                             try
                             {
-                                file = new Rf64Writer(_currentFilename, sr, ch, bitDepth);
+                                file = RecordingFile.Create(_currentFilename, format, sr, ch, bitDepth);
                                 Log.Info("Successfully opened next split file: " + _currentFilename);
                             }
                             catch (Exception e)
@@ -553,6 +580,7 @@ namespace Arp
                             }
 
                             Interlocked.Exchange(ref _totalFramesWritten, 0);
+                            Interlocked.Exchange(ref _currentFileBytes, 0);
                             OnSplit?.Invoke();
                         }
                     }
@@ -575,7 +603,7 @@ namespace Arp
             }
         }
 
-        private void Finalize(Rf64Writer file, int sr, int ch, int bitDepth)
+        private void Finalize(IRecordingWriter file, int sr, int ch, int bitDepth)
         {
             var session = _session;
             _r1?.Stop();
@@ -590,7 +618,7 @@ namespace Arp
                     WriteJournal(sr, ch, bitDepth, true);
                     session.Finalization = FinalizationStatus.Success;
 
-                    if (!WavFile.Verify(path, ch, sr))
+                    if (!RecordingFile.Verify(path, ch, sr))
                     {
                         session.Finalization = FinalizationStatus.ClosedWithWarnings;
                         Log.Warn("File verification warning for " + path);
@@ -603,9 +631,17 @@ namespace Arp
                     Log.Error("Finalization failed: " + closeErr.Message, closeErr);
                 }
             }
+            else if (file != null && session.ErrorState != null)
+            {
+                // Closing it for a split failed. The journal stays, so the next
+                // launch offers to repair the file.
+                session.Finalization = FinalizationStatus.FinalizationFailed;
+            }
             else
             {
-                session.Finalization = FinalizationStatus.Success;
+                session.Finalization = file == null && session.FileSplits == 0
+                    ? FinalizationStatus.NothingRecorded
+                    : FinalizationStatus.Success;
                 WriteJournal(sr, ch, bitDepth, true);
             }
 

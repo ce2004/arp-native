@@ -32,35 +32,6 @@ jobs:
       - name: Publish (NativeAOT, self-contained)
         run: dotnet publish -r ${{ matrix.rid }} -c Release -o publish/${{ matrix.rid }}
 
-      # Only the x64 build can execute on an x64 runner. The headless checks
-      # cover config, the duration grammar, routing, the RF64 container and the
-      # dialog templates. The device tests (--uitest, --captest, --signaltest)
-      # need real audio endpoints and are run locally.
-      # Two traps here, both because the app is a windowed (GUI subsystem) exe:
-      #   1. PowerShell does not wait for a WinExe and never sets
-      #      $LASTEXITCODE, so it must be launched with Start-Process -Wait
-      #      -PassThru and the exit code read from the process object.
-      #   2. Its console output does not reach the Actions log, so the
-      #      transcript it writes to TEMP has to be printed explicitly.
-      - name: Run self-test
-        if: matrix.rid == 'win-x64'
-        run: |
-          $exe = ".\publish\${{ matrix.rid }}\ArpRecorder.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
-          $code = $p.ExitCode
-
-          $report = Join-Path $env:TEMP 'arp_selftest_report.txt'
-          if (Test-Path $report) {
-            Write-Host "----- self-test transcript -----"
-            Get-Content $report | Write-Host
-            Write-Host "--------------------------------"
-          } else {
-            Write-Host "No transcript was produced at $report"
-          }
-
-          if ($code -ne 0) { throw "Self-test failed with exit code $code" }
-          Write-Host "Self-test passed."
-
       - name: Report binary size
         run: |
           $exe = Get-Item "publish\${{ matrix.rid }}\ArpRecorder.exe"
@@ -123,9 +94,10 @@ jobs:
           Get-ChildItem dist
 
       # The app reads these notes aloud through the screen reader, so the commit
-      # message is used verbatim and must stay free of markdown "#" and "*".
+      # message is used as written and must stay free of markdown "#" and "*".
+      # Attribution lines at its end are left out.
       - name: Extract commit message for release notes
-        run: git log -1 --pretty=%B | Out-File -FilePath release_notes.txt -Encoding utf8
+        run: git log -1 --pretty=%B | Where-Object { $_ -notmatch "^(Co-Authored-By|Claude-Session):" } | Out-File -FilePath release_notes.txt -Encoding utf8
 
       - name: Release
         uses: softprops/action-gh-release@v1

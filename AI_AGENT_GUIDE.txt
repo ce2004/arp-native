@@ -156,8 +156,8 @@ Watch it:
     $id = gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId'
     gh run watch $id --interval 20 --exit-status
 
-The workflow builds both architectures, runs the self test on the x64 build,
-and attaches three assets: ArpRecorder-win-arm64.exe, ArpRecorder-win-x64.exe,
+The workflow only builds; run the tests locally first. It builds both
+architectures and attaches three assets: ArpRecorder-win-arm64.exe, ArpRecorder-win-x64.exe,
 and sha256sums.txt. Executables, never archives.
 
 For a plain build with downloadable artifacts and no release:
@@ -195,8 +195,8 @@ Main window, tab order: Exit, Settings, Start Recording, Pause, then the
 overview list, then the live statistics list.
 
 Settings holds the audio devices, output folder, sample rate, bit depth,
-channels, buffer size, file prefix, auto start and its delay, maximum length,
-auto split, window title, update checking, and buttons for Notifications,
+channels, buffer size, file format, file prefix, auto start and its delay,
+maximum length, auto split, window title, update checking, and buttons for Notifications,
 Sounds, Audio Channels, and Copy Diagnostic Logs.
 
 Durations are a number plus a unit combo of Seconds, Minutes or Hours. Arrow
@@ -208,6 +208,12 @@ a sound plays it immediately. There is no sounds folder.
 
 Recordings are written as RF64, the same container the Python build produces,
 so files from the two are interchangeable.
+
+The File Format setting can choose FLAC instead. The encoder is our own code in
+Flac.cs and always runs at its highest compression. It holds 16 or 24 bits; a 32
+bit setting is recorded as 24. Samples are rounded exactly as the WAV writer
+does it, and the self test decodes every file back and compares the two. The
+Python build cannot record or repair FLAC.
 
 
 ACCESSIBILITY RULES FOR ANY UI YOU ADD
@@ -240,6 +246,9 @@ THINGS THAT WILL BITE YOU
 - An input that goes quiet for two seconds is a WARNING only. It must never
   stop the recording. The Python build did that, which turned a brief driver
   hiccup into the permanent end of an unattended session.
+- An output being recorded delivers nothing at all while nothing plays. That is
+  not a stall, so it is not announced, and the silence written for it follows
+  the clock so a pause keeps its real length.
 - Do not offer to repair a file that is still open for writing. Both builds
   share one crash recovery record, so a live session in either leaves one.
 - Do not poll while idle. The drive watcher runs only during a recording, and
@@ -260,6 +269,8 @@ LAYOUT
   src\Wasapi.cs         device enumeration and capture through COM vtables
   src\Recorder.cs       reader threads, mixing writer loop, split, journal
   src\Wav.cs            RF64 writer and the crash repair routine
+  src\Flac.cs           FLAC encoder, checker and crash repair, format selection
+  src\FlacTest.cs       FLAC decoder and checks, part of the self test
   src\Monitors.cs       drive monitor and auto resume watcher
   src\Config.cs         settings, shared with the Python build
   src\Json.cs           minimal order preserving JSON

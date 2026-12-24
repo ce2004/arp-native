@@ -174,6 +174,7 @@ namespace Arp
             W("sample_rate", cfg.SampleRate);
             W("bit_depth", cfg.BitDepth);
             W("channels", cfg.Channels);
+            W("file_format", cfg.FileFormat);
             W("buffer_size", cfg.BufferSize);
             W("filename_prefix", "\"" + cfg.FilenamePrefix + "\"");
             W("auto_start", cfg.AutoStart);
@@ -223,7 +224,7 @@ namespace Arp
             Console.WriteLine("Keys present in the file that this build does not use:");
             var known = new HashSet<string>(StringComparer.Ordinal)
             {
-                "auto_start","auto_start_delay","save_folder","sample_rate","bit_depth","channels",
+                "auto_start","auto_start_delay","save_folder","sample_rate","bit_depth","channels","file_format",
                 "filename_prefix","auto_split_secs","max_length_secs","group_splits","buffer_size",
                 "device_id","device2_id","in1_route","in2_route","in1_gain","in2_gain","window_title",
                 "notify_start_stop","notify_split","notify_error","notify_drive_disconnect",

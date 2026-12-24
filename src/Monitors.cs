@@ -129,7 +129,7 @@ namespace Arp
         {
             _folder = folder;
             _mic1Id = mic1Id;
-            _mic2Id = mic2Id;
+            _mic2Id = string.IsNullOrEmpty(mic2Id) ? "none" : mic2Id;
             Missing = missing;
             _onResume = onResume;
         }

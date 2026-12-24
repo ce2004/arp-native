@@ -50,6 +50,7 @@ namespace Arp
                 TestNotificationText();
                 TestRf64(tmp);
                 TestRepair(tmp);
+                FlacTest.Run(tmp, Check);
                 TestSounds();
                 TestUpdater(tmp);
                 TestTemplates();
@@ -438,7 +439,7 @@ namespace Arp
             Check(!WavFile.Verify(path), "unfinalised file fails verification");
             Check(WavFile.Repair(path), "repair reports success");
             Check(WavFile.Verify(path, 2, 48000), "repaired file verifies");
-            Check(!File.Exists(path + ".backup"), "backup removed after a successful repair");
+            Check(!File.Exists(path + ".backup"), "repair leaves no backup file");
 
             var repaired = File.ReadAllBytes(path);
             Eq((long)BinaryPrimitives.ReadUInt64LittleEndian(repaired.AsSpan(28)), (long)frames * 6,
@@ -484,6 +485,16 @@ namespace Arp
             string junk = Path.Combine(dir, "junk.wav");
             File.WriteAllBytes(junk, new byte[200]);
             Check(!WavFile.Repair(junk), "repair refuses a file with no RIFF/RF64 magic");
+
+            // A header that cannot be repaired is put back as it was.
+            string broken = Path.Combine(dir, "broken.wav");
+            var bad = new byte[300];
+            Ascii(bad, 0, "RIFF");
+            Ascii(bad, 8, "WAVE");
+            Ascii(bad, 36, "data");
+            File.WriteAllBytes(broken, bad);
+            Check(!WavFile.Repair(broken), "repair fails with no format chunk");
+            Check(File.ReadAllBytes(broken).AsSpan().SequenceEqual(bad), "a failed repair changes nothing");
         }
 
         private static void Ascii(byte[] buf, int offset, string s)
